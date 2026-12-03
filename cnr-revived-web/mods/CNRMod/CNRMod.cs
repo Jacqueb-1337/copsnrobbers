@@ -34,7 +34,7 @@ namespace CNRMods
         public static bool   DetailedLogging = false; // opt-in high-frequency diagnostics; normal/error logs remain enabled
 
         // -- CNRMod binary version (hardcoded; separate from the kick-threshold in server.cfg) -----
-        public const  string Version = "4.2.62";
+        public const  string Version = "4.2.63";
 
         // -- Mod version registry ? every loaded DLL registers itself here --------------------------
         // External mods call RegisterMod(name, version) via reflection on ModEntry.
@@ -811,6 +811,7 @@ namespace CNRMods
             }
             catch (Exception ex) { Log("Load() error: " + ex); }
 
+            try { CNRMovementMod.MovementEntry.Load(); } catch (Exception ex) { Log("Load movement error: " + ex.Message); }
             LoadExternalMods();
             try { CNRZombieMod.ZombieModEntry.Load(); }
             catch (Exception ex) { Log("Load zombie mod error: " + ex.Message); }
@@ -829,6 +830,7 @@ namespace CNRMods
                     string name = System.IO.Path.GetFileName(path);
                     if (name.Equals("CNRMod.dll", StringComparison.OrdinalIgnoreCase)) continue;
                     if (name.StartsWith("CNRZombieMod", StringComparison.OrdinalIgnoreCase)) continue;
+                    if (name.StartsWith("CNRMovementMod", StringComparison.OrdinalIgnoreCase)) continue;
                     try
                     {
                         Log("LoadExternalMods: loading " + name);
