@@ -1,4 +1,4 @@
-﻿using System;
+using System;
 using System.Collections;
 using System.Collections.Generic;
 using System.Globalization;
@@ -34,7 +34,7 @@ namespace CNRMods
         public static bool   DetailedLogging = false; // opt-in high-frequency diagnostics; normal/error logs remain enabled
 
         // -- CNRMod binary version (hardcoded; separate from the kick-threshold in server.cfg) -----
-        public const  string Version = "4.2.59";
+        public const  string Version = "4.2.61";
 
         // -- Mod version registry ? every loaded DLL registers itself here --------------------------
         // External mods call RegisterMod(name, version) via reflection on ModEntry.
@@ -7664,7 +7664,8 @@ namespace CNRMods
                     int di = uid - _dlcMatStart;
                     if (di < _dlcSkins.Length) return _vanillaCount + di;
                 }
-                return uid; // vanilla: matIdx == listIdx
+                var ids = (int[])_fi_idList.GetValue(_profile);
+                return ids == null ? -1 : Array.IndexOf(ids, uid + 1);
             }
         }
         string ICNRSkinHook.GetDisplayName(int idx)
@@ -7679,7 +7680,9 @@ namespace CNRMods
         Texture2D ICNRSkinHook.GetThumb(int idx)
         {
             if (_cachedExtBody == null) return null;
-            int matIdx = idx < _vanillaCount ? idx : _dlcMatStart + (idx - _vanillaCount);
+            var ids = (int[])_fi_idList.GetValue(_profile);
+            if (ids == null || idx < 0 || idx >= ids.Length) return null;
+            int matIdx = ids[idx] - 1;
             if (matIdx < 0 || matIdx >= _cachedExtBody.Length || _cachedExtBody[matIdx] == null) return null;
             return _cachedExtBody[matIdx].mainTexture as Texture2D;
         }
@@ -7726,7 +7729,7 @@ namespace CNRMods
             {
                 unlockLbl.gameObject.SetActive(true);
                 unlockLbl.enabled = true;
-                unlockLbl.text = info.mIsEnabled ? (CurSkinIndexInIdList == idx ? "Equipped" : "Set") : "Unlock";
+                unlockLbl.text = info.mIsEnabled ? (((ICNRSkinHook)this).EquippedListIdx == idx ? "Equipped" : "Set") : "Unlock";
             }
             ModEntry.ForceLabelText(_profile != null ? _profile.gameObject : null, displayName);
         }
@@ -8080,16 +8083,11 @@ namespace CNRMods
         Vector2 _lastDrag;
         float   _modelYaw;
 
-        // ── Swipe-to-scroll (same pattern as CNRSettingsMod) ─────────────────
-        bool  _swipeActive        = false;
-        bool  _swipeDragging      = false;
-        float _swipeStartScreenY  = 0f;
-        float _swipePrevScreenY   = 0f;
-        bool  _swipeGuiFingerDown = false;
-        bool  _swipeIsScrolling   = false;
-        float _swipeGuiDownY      = 0f;
-        const float SWIPE_DEAD_PX  = 15f;  // screen pixels before swipe commits
-        const float SWIPE_GUI_DEAD = 10f;  // IMGUI pixels for click suppression
+        // The grid owns the offset and pointer state. No native scroll view can reset it.
+        bool _gridPointerDown, _gridDragged;
+        Vector2 _gridDown;
+        float _gridPrevY;
+        int _gridPressed = -1;
 
         // ── Per-skin rendered thumbnails ──────────────────────────────────────
         Texture2D[] _thumbTex;              // one per skin index; null until rendered
@@ -8102,8 +8100,6 @@ namespace CNRMods
         bool     _stylesBuilt;
         Texture2D _txBg, _txDark, _txBlue, _txGray, _txWhite, _txCellEquipped;
 
-        // Content rect cached each OnGUI frame (used in Update for swipe guard)
-        Rect _lastContentRect = new Rect(0, 0, 9999, 9999);
         bool _scrollInitialized = false;  // scroll-to-equipped done once on first draw
 
         // ── Lifecycle ─────────────────────────────────────────────────────────
@@ -8132,6 +8128,7 @@ namespace CNRMods
             Hook.SetVanillaVisible(false);
             _view = View.Grid;
             _dragging = false;
+            CancelGridPointer();
             SetModelVisible(false);
         }
 
@@ -8178,7 +8175,7 @@ namespace CNRMods
             cam.farClipPlane = Mathf.Max(200f, dist * 4f);
         }
 
-        // ── Update: swipe tracking ────────────────────────────────────────────
+        // ── Update: model and vanilla controls ────────────────────────────────────────────
         void Update()
         {
             // Start thumb rendering if Hook was assigned after Start() (shouldn't happen, but safe)
@@ -8200,44 +8197,6 @@ namespace CNRMods
                     profileHook.HideNativeSkinNavButtons();
                 }
                 SetModelVisible(_view == View.Detail || !_thumbsReady);
-            }
-
-            if (_view != View.Grid || Hook == null) return;
-            var marker = Hook.SkinTabMarker;
-            if (marker != null && !marker.activeInHierarchy) return;
-
-            if (Input.GetMouseButtonDown(0))
-            {
-                // Only start swipe tracking if the touch is inside the content rect.
-                // Convert screen Y (0=bottom) to GUI Y (0=top) for the test.
-                float guiY = Screen.height - Input.mousePosition.y;
-                var pos2d = new Vector2(Input.mousePosition.x, guiY);
-                if (!_lastContentRect.Contains(pos2d)) return;
-
-                _swipeActive       = true;
-                _swipeDragging     = false;
-                _swipeStartScreenY = Input.mousePosition.y;
-                _swipePrevScreenY  = Input.mousePosition.y;
-            }
-            else if (Input.GetMouseButton(0) && _swipeActive)
-            {
-                float dy = Input.mousePosition.y - _swipePrevScreenY;
-                _swipePrevScreenY = Input.mousePosition.y;
-                if (!_swipeDragging &&
-                    Mathf.Abs(Input.mousePosition.y - _swipeStartScreenY) > SWIPE_DEAD_PX)
-                    _swipeDragging = true;
-                if (_swipeDragging)
-                {
-                    // screen Y increases upward; GUI Y increases downward.
-                    // To scroll DOWN (reveal content below), drag finger UP → dy > 0 → scroll.y increases.
-                    // GUI pixels == screen pixels in Unity IMGUI, so no scale needed.
-                    _scroll.y = Mathf.Max(0f, _scroll.y + dy);
-                }
-            }
-            else if (Input.GetMouseButtonUp(0))
-            {
-                _swipeActive = false;
-                // _swipeDragging cleared in OnGUI after consuming the MouseUp
             }
         }
 
@@ -8339,13 +8298,12 @@ namespace CNRMods
         // ── Entry point ───────────────────────────────────────────────────────
         void OnGUI()
         {
-            if (Hook == null) return;
+            if (Hook == null) { CancelGridPointer(); return; }
             var marker = Hook.SkinTabMarker;
-            if (marker != null && !marker.activeInHierarchy) return;
+            if (marker != null && !marker.activeInHierarchy) { CancelGridPointer(); return; }
             if (!_stylesBuilt) BuildStyles();
 
             Rect r = Hook.SkinContentRect;
-            _lastContentRect = r;  // cache for swipe guard in Update()
             GUI.BeginGroup(r);
             float gw = r.width, gh = r.height;
             switch (_view)
@@ -8359,29 +8317,6 @@ namespace CNRMods
         // ── Grid view ─────────────────────────────────────────────────────────
         void DrawGrid(float sw, float sh)
         {
-            // Suppress accidental tap at end of a swipe gesture
-            if (_swipeDragging && Event.current.type == EventType.MouseDown)
-            { _swipeIsScrolling = true; }
-            if (Event.current.type == EventType.MouseDown)
-            {
-                _swipeGuiDownY      = Event.current.mousePosition.y;
-                _swipeGuiFingerDown = true;
-            }
-            _swipeIsScrolling = _swipeGuiFingerDown && (
-                _swipeDragging ||
-                Mathf.Abs(Event.current.mousePosition.y - _swipeGuiDownY) > SWIPE_GUI_DEAD);
-            if (Event.current.type == EventType.MouseUp)
-            {
-                _swipeGuiFingerDown = false;
-                _swipeIsScrolling   = false;
-            }
-            if (_swipeDragging && Event.current.type == EventType.MouseUp)
-            {
-                Event.current.Use();
-                _swipeDragging = false;
-                return;
-            }
-
             float s  = Screen.height / 900f;
 
             GUI.DrawTexture(new Rect(0, 0, sw, sh), _txBg);
@@ -8414,31 +8349,34 @@ namespace CNRMods
                 {
                     int eqRow  = eqIdx / COLS;
                     float eqCy = pad + eqRow * (cellH + pad);
-                    float viewH = sh - titleH;
-                    _scroll.y = Mathf.Max(0f, eqCy - (viewH - cellH) * 0.5f);
+                    _scroll.y = Mathf.Max(0f, eqCy - (sh - titleH - cellH) * 0.5f);
                 }
             }
 
-            // Use invisible scrollbar styles so swipe is the only scroll mechanism
-            _scroll = GUI.BeginScrollView(
-                new Rect(0, titleH, sw, sh - titleH),
-                _scroll, new Rect(0, 0, sw, contentH),
-                GUIStyle.none, GUIStyle.none);
+            float viewH = Mathf.Max(0f, sh - titleH);
+            if (viewH <= 0f || cellW <= 0f) { CancelGridPointer(); return; }
+            var viewport = new Rect(0f, titleH, sw, viewH);
+            float maxScroll = Mathf.Max(0f, contentH - viewH);
+            _scroll.y = Mathf.Clamp(_scroll.y, 0f, maxScroll);
+            int selected = HandleGridPointer(viewport, total, COLS, pad, cellW, cellH, maxScroll, s);
+            if (selected >= 0) { OpenDetail(selected); return; }
 
+            GUI.BeginGroup(viewport);
             int equipped = Hook.EquippedListIdx;
             for (int i = 0; i < total; i++)
             {
                 int   col   = i % COLS;
                 int   row   = i / COLS;
                 float cx    = pad + col * (cellW + pad);
-                float cy    = pad + row * (cellH + pad);
+                float cy    = pad + row * (cellH + pad) - _scroll.y;
+                if (cy >= viewH || cy + cellH <= 0f) continue;
                 bool  isEq  = (i == equipped);
                 bool  owned = Hook.GetOwned(i);
                 var   style = isEq ? _sCellEquipped : (owned ? _sCellOwned : _sCell);
 
-                bool pressed = GUI.Button(new Rect(cx, cy, cellW, cellH), GUIContent.none, style);
-                if (pressed && !_swipeIsScrolling)
-                { GUI.EndScrollView(); OpenDetail(i); return; }
+                if (Event.current.type == EventType.Repaint)
+                    style.Draw(new Rect(cx, cy, cellW, cellH), GUIContent.none,
+                               false, _gridPointerDown && !_gridDragged && _gridPressed == i, false, false);
 
                 // Thumbnail: each cell becomes available independently as RenderThumbs() fills it.
                 Texture2D thumb = (_thumbTex != null && i < _thumbTex.Length) ? _thumbTex[i] : null;
@@ -8462,15 +8400,74 @@ namespace CNRMods
                 }
                 GUI.Label(new Rect(cx, cy + thumbH + nameH + 2 * s, cellW, priceH), status, _sPrice);
             }
-            GUI.EndScrollView();
+            GUI.EndGroup();
+        }
 
-            if (Event.current != null &&
-                (Event.current.type == EventType.MouseDown ||
-                 Event.current.type == EventType.MouseDrag ||
-                 Event.current.type == EventType.MouseUp))
+        void CancelGridPointer()
+        {
+            _gridPointerDown = false;
+            _gridDragged = false;
+            _gridPressed = -1;
+        }
+
+        int GridCellAt(Rect viewport, Vector2 pointer, int total, int cols, float pad, float cellW, float cellH)
+        {
+            if (!viewport.Contains(pointer)) return -1;
+            float x = pointer.x - viewport.x - pad;
+            float y = pointer.y - viewport.y + _scroll.y - pad;
+            if (x < 0f || y < 0f) return -1;
+            int col = Mathf.FloorToInt(x / (cellW + pad));
+            int row = Mathf.FloorToInt(y / (cellH + pad));
+            if (col >= cols || x - col * (cellW + pad) >= cellW ||
+                y - row * (cellH + pad) >= cellH) return -1;
+            int idx = row * cols + col;
+            return idx < total ? idx : -1;
+        }
+
+        int HandleGridPointer(Rect viewport, int total, int cols, float pad, float cellW,
+                              float cellH, float maxScroll, float scale)
+        {
+            var evt = Event.current;
+            if (evt == null) return -1;
+            Vector2 p = evt.mousePosition;
+            float dead = Mathf.Max(8f, 10f * scale);
+            if (evt.type == EventType.MouseDown && evt.button == 0)
             {
-                Event.current.Use();
+                CancelGridPointer();
+                if (!viewport.Contains(p)) return -1;
+                _gridPointerDown = true;
+                _gridDown = p;
+                _gridPrevY = p.y;
+                _gridPressed = GridCellAt(viewport, p, total, cols, pad, cellW, cellH);
+                evt.Use();
             }
+            else if (evt.type == EventType.MouseDrag && _gridPointerDown && evt.button == 0)
+            {
+                if (!_gridDragged && (p - _gridDown).sqrMagnitude >= dead * dead)
+                    _gridDragged = true;
+                if (_gridDragged)
+                {
+                    _scroll.y = Mathf.Clamp(_scroll.y + _gridPrevY - p.y, 0f, maxScroll);
+                    _gridPrevY = p.y;
+                }
+                evt.Use();
+            }
+            else if (evt.type == EventType.MouseUp && _gridPointerDown && evt.button == 0)
+            {
+                int i = !_gridDragged && (p - _gridDown).sqrMagnitude < dead * dead &&
+                        GridCellAt(viewport, p, total, cols, pad, cellW, cellH) == _gridPressed
+                    ? _gridPressed : -1;
+                CancelGridPointer();
+                evt.Use();
+                return i;
+            }
+            else if (evt.type == EventType.ScrollWheel && viewport.Contains(p))
+            {
+                CancelGridPointer();
+                _scroll.y = Mathf.Clamp(_scroll.y + evt.delta.y * 24f * scale, 0f, maxScroll);
+                evt.Use();
+            }
+            return -1;
         }
 
         void OpenDetail(int listIdx)
