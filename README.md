@@ -2,14 +2,27 @@
 
 Community effort to restore online / LAN multiplayer for the original *Cops n Robbers* Android game by reverse-engineering the protocol and injecting a custom mod loader.
 
+
+## Download and play
+
+1. Download the **Universal Android APK** from the [latest GitHub release](https://github.com/Jacqueb-1337/copsnrobbers/releases/latest).
+2. Open the APK on your Android device, allow installs from your browser or file manager if prompted, and install it.
+3. Open Cops N Robbers and choose **Multiplayer** to play on the revival network.
+
+The APK includes what you need to play. You do not need to install Project V7 Patcher, download any DLLs, or copy files into a CNRMods folder. Extra mods are optional.
+
+The APK includes the original ARMv7 game path for 32-bit Android and the Project V7 compatibility path for modern ARM64 devices. The new launcher was tested on a OnePlus 12R (ARM64).
+
+If Android rejects an update over an older install, back up your local saves and settings before uninstalling anything. APKs signed with different keys cannot update each other in place.
+
 ---
 
 ## Repository layout
 
 ```
 cnr-revived-web/          Node.js master + game server (TCP, Photon-like protocol)
-APK_Build_Active/     Patched APK ready to install + mod source files
-  target_modloader.apk   Install this on the device
+APK_Build_Active/     Legacy APK build files and mod source
+  target_modloader.apk   Legacy development build
   IPRedirectMod.cs       Baked-in mod: redirects Photon connections, loads other mods
   CNRSettingsMod.cs      Drop-in mod: in-game HUD editor + settings overlay
 hooking/              IL patching scripts and reference material
@@ -18,7 +31,9 @@ Archive/              Old backups, earlier attempts, docs
 
 ---
 
-## How the mod system works
+## Legacy mod loader (for developers)
+
+This section documents the older development APK. It is not required to play the current release.
 
 ### 1  APK patch (Assembly-CSharp.dll)
 
@@ -62,7 +77,7 @@ private static void LoadExternalMods()
 
 This means extra mods (`CNRSettingsMod`, `CNRRecordingMod`, etc.) don't need to follow the `CNRMods.ModEntry` naming convention  **any public static `Load()` method in any class will be found and called**.
 
-This means the APK itself never needs to be replaced again  you add or update mods by pushing DLLs to the device.
+This let developers update an individual mod without rebuilding the legacy APK.
 
 ### 2  /sdcard/CNRMods/ folder
 
@@ -70,7 +85,7 @@ Drop compiled mod DLLs here. The loader finds them automatically on the next gam
 
 | File | Purpose |
 |------|---------|
-| `CNRMod.dll` | **Required.** Redirects all Photon traffic to your custom server, reads `server.cfg`, and calls `LoadExternalMods()` to chain-load other mods. |
+| `CNRMod.dll` | Required only for the legacy manual setup. Redirects Photon traffic to your custom server, reads `server.cfg`, and calls `LoadExternalMods()` to chain-load other mods. |
 | `CNRSettingsMod.dll` | Optional. Adds an in-game settings overlay and HUD position/scale editor. |
 | `CNRRecordingMod.dll` | Optional. Restores the in-game record button with real H.264 MP4 output via Android MediaCodec. |
 | `server.cfg` | Plain-text config read by `CNRMod`. |
@@ -134,40 +149,6 @@ The console will print the `SERVER_IP` value to use in `server.cfg`.
 
 ---
 
-## Installing the patched APK
-
-### Requirements
-
-- ADB connected to the device (or WSA via `adb connect localhost:58526`)
-
-### Steps
-
-```powershell
-# 1. Install the patched APK
-adb install -r APK_Build_Active\target_modloader.apk
-
-# 2. Push CNRMod and point it at your server
-adb shell mkdir -p /sdcard/CNRMods
-adb push cnr-revived-web/mods/CNRMod/CNRMod.dll  /sdcard/CNRMods/CNRMod.dll
-adb push APK_Build_Active\server.cfg              /sdcard/CNRMods/server.cfg
-
-# 3. (Optional) Push extra mods
-adb push cnr-revived-web/mods/CNRSettingsMod/CNRSettingsMod.dll   /sdcard/CNRMods/CNRSettingsMod.dll
-adb push cnr-revived-web/mods/CNRRecordingMod/CNRRecordingMod.dll /sdcard/CNRMods/CNRRecordingMod.dll
-```
-
-After launch, mod logs are written to:
-
-```
-/sdcard/CNRMods/cnrmod.log        # CNRMod
-/sdcard/CNRMods/settings.log      # CNRSettingsMod
-/sdcard/CNRMods/recording.log     # CNRRecordingMod
-```
-
-Pull them with `adb pull /sdcard/CNRMods/redir.log`.
-
----
-
 ## Building mods
 
 Mods are plain C# class libraries targeting **.NET 3.5 / Unity 4 Mono**. The compiler used is the one shipped with .NET Framework 4 (`csc.exe /nostdlib`).
@@ -212,7 +193,7 @@ namespace MyModNamespace
 }
 ```
 
-Drop the compiled DLL into `/sdcard/CNRMods/` and it will be loaded automatically on next launch by `CNRMod.LoadExternalMods()`.
+In the legacy developer build, place the compiled DLL in `/sdcard/CNRMods/`. The loader will pick it up on the next launch.
 
 **Optionally register with CNRMod** so your version appears in the in-game mod manager:
 
