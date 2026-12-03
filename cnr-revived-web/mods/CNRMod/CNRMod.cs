@@ -34,7 +34,7 @@ namespace CNRMods
         public static bool   DetailedLogging = false; // opt-in high-frequency diagnostics; normal/error logs remain enabled
 
         // -- CNRMod binary version (hardcoded; separate from the kick-threshold in server.cfg) -----
-        public const  string Version = "4.2.63";
+        public const  string Version = "4.2.66";
 
         // -- Mod version registry ? every loaded DLL registers itself here --------------------------
         // External mods call RegisterMod(name, version) via reflection on ModEntry.
@@ -9030,7 +9030,7 @@ namespace CNRMods
         }
     }
 
-    public class EconomyHook : MonoBehaviour
+    public partial class EconomyHook : MonoBehaviour
     {
         public static EconomyHook Instance = null;
 
@@ -16146,7 +16146,7 @@ namespace CNRMods
             Instance._ecoScene = Application.loadedLevelName ?? Instance._ecoScene;
             Instance._dlHighlightMapId = mapId ?? "";
             Instance._dlExpandMaps = true;
-            Instance._dlScroll = Vector2.zero;
+            Instance._dlScroll = Vector2.zero; Instance.ResetResourcePanel();
             Instance._showEcoMail = false;
             Instance._showEcoAccount = false;
             Instance._showMpDialog = false;
@@ -16161,27 +16161,10 @@ namespace CNRMods
             if (Time.unscaledTime - _ecoLastToggle < 0.5f) return;
             _ecoLastToggle = Time.unscaledTime;
             _showDownloads = true;
-            _dlScroll      = Vector2.zero;
+            _dlScroll      = Vector2.zero; ResetResourcePanel();
         }
 
-        private void EcoDrawDownloadsOverlay()
-        {
-            float vw = ECO_REF_W;
-            float vh = Screen.height / (Screen.width / ECO_REF_W);
-            GUI.Button(new Rect(0, 0, vw, vh), GUIContent.none, GUIStyle.none);
-            GUI.color = new Color(0f, 0f, 0f, 0.88f);
-            GUI.DrawTexture(new Rect(0, 0, vw, vh), Texture2D.whiteTexture);
-            GUI.color = Color.white;
-            float w = Mathf.Min(vw * 0.96f, 480f);
-            float h = Mathf.Min(vh * 0.92f, 560f);
-            _dlWinRect = new Rect((vw - w) * 0.5f, (vh - h) * 0.5f, w, h);
-            GUIStyle wBg = new GUIStyle(GUI.skin.window);
-            wBg.normal.background   = EcoMkTex(2, 2, new Color(0.10f, 0.10f, 0.12f, 0.97f));
-            wBg.onNormal.background = wBg.normal.background;
-            wBg.fontSize = 15;
-            _dlWinRect = GUI.Window(9905, _dlWinRect, EcoDownloadsWindow, "  Downloads", wBg);
-        }
-
+        private void EcoDrawDownloadsOverlay() { DrawResourcePanel(); }
         private void EcoDownloadsWindow(int id)
         {
             float closeH  = 38f;

@@ -61,7 +61,7 @@ namespace CNRModManager
     // ─────────────────────────────────────────────────────────────────────────
     public static class ModManagerEntry
     {
-        public  const string Version        = "1.6.8";
+        public  const string Version        = "1.6.15";
         private const string LogPath        = "/storage/emulated/0/CNRMods/modmanager.log";
         public  const string ModsDir        = "/storage/emulated/0/CNRMods";
         public  const string DefaultRepoUrl = "https://play.jacqueb.me/mods/repo.json";
@@ -222,7 +222,7 @@ namespace CNRModManager
     // ─────────────────────────────────────────────────────────────────────────
     // MONOBEHAVIOUR HOOK — GUI, scene detection, HTTP
     // ─────────────────────────────────────────────────────────────────────────
-    public class ModManagerHook : MonoBehaviour
+    public partial class ModManagerHook : MonoBehaviour
     {
         // Exposed for CNRMod to gate multiplayer: true when any required mod is missing or below minVersion.
         public static bool HasRequiredPending = false;
@@ -241,11 +241,19 @@ namespace CNRModManager
         // directly in Update() (screen-space drag converted to GUI units via sc).
         // DrawWindow() consumes pointer events during a drag so buttons don't
         // fire accidentally at the end of a swipe.
+        private readonly GeodeScroll _kinetics = new GeodeScroll();
+        private Rect _listViewport, _scrollTrack;
+        private bool _barDragging;
+        private float _openedAt, _tabChangedAt, _closingAt=-1f, _closingFrom;
+        private int _previousView = -1;
+        private string _modSearch = "";
+        private float _tabPosition;
+        private bool _tabPositionReady;
         private bool  _swipeActive   = false;
         private bool  _swipeDragging = false;
         private float _swipeStartY   = 0f;
         private float _swipePrevY    = 0f;
-        private const float SWIPE_DEAD_PX = 12f;  // screen-pixels before swipe commits
+        private const float SWIPE_DEAD_PX = 10f;  // screen-pixels before swipe commits
 
         // Scene
         private string _scene    = "";
@@ -455,37 +463,30 @@ namespace CNRModManager
                 TryInterceptMpButton();
             }
 
-            // Swipe-to-scroll: track drag in screen space, convert to GUI units
-            if (_showWindow)
-            {
-                float sc = Screen.width / REF_W;
-                if (Input.GetMouseButtonDown(0))
-                {
-                    _swipeActive   = true;
-                    _swipeDragging = false;
-                    _swipeStartY   = Input.mousePosition.y;
-                    _swipePrevY    = Input.mousePosition.y;
+            if (!_showWindow) { _kinetics.Reset(); _swipeActive=false; _barDragging=false; CancelFixedPointer(); return; }
+            if (_closingAt>=0) { CancelFixedPointer();_swipeActive=_swipeDragging=_barDragging=false;return; } if (IsFixedList()) { _swipeActive=false; _swipeDragging=false; _barDragging=false; if (!_fixedDown) _scroll.y=_kinetics.Step(_scroll.y,Time.unscaledDeltaTime); return; } float sc=Mathf.Min(Screen.width/REF_W,Screen.height/320f), now=Time.realtimeSinceStartup;
+            Vector2 point=new Vector2(Input.mousePosition.x/sc,(Screen.height-Input.mousePosition.y)/sc);
+            if(Input.GetMouseButtonDown(0)){
+                _kinetics.Begin(now);_swipeDragging=false;
+                _barDragging=_kinetics.Max>0 && _scrollTrack.Contains(point);
+                _swipeActive=_listViewport.Contains(point);
+                _swipeStartY=_swipePrevY=point.y;
+            }
+            if(Input.GetMouseButton(0)){
+                if(_barDragging){
+                    _swipeDragging=true;
+                    _scroll.y=Mathf.Clamp01((point.y-_scrollTrack.y)/Mathf.Max(1,_scrollTrack.height))*_kinetics.Max;
+                }else if(_swipeActive){
+                    float dy=_swipePrevY-point.y;_swipePrevY=point.y;
+                    if(!_swipeDragging && Mathf.Abs(point.y-_swipeStartY)>SWIPE_DEAD_PX){_swipeDragging=true;GUIUtility.hotControl=0;}
+                    if(_swipeDragging)_scroll.y=_kinetics.Drag(_scroll.y,dy,now);
                 }
-                else if (Input.GetMouseButton(0) && _swipeActive)
-                {
-                    float dy = Input.mousePosition.y - _swipePrevY;
-                    _swipePrevY = Input.mousePosition.y;
-                    if (!_swipeDragging && Mathf.Abs(Input.mousePosition.y - _swipeStartY) > SWIPE_DEAD_PX)
-                    {
-                        _swipeDragging        = true;
-                        GUIUtility.hotControl = 0;  // cancel any button that captured on MouseDown
-                    }
-                    if (_swipeDragging)
-                        _scroll.y = Mathf.Max(0f, _scroll.y + dy / sc);
-                }
-                else if (Input.GetMouseButtonUp(0))
-                {
-                    _swipeActive = false;
-                    // _swipeDragging cleared in DrawWindow when EventType.MouseUp is consumed
-                }
+            }else{
+                if(_swipeActive)_kinetics.Release(now);
+                _swipeActive=false;_barDragging=false;
+                _scroll.y=_kinetics.Step(_scroll.y,Time.unscaledDeltaTime);
             }
         }
-
         private void SetNguiBlocking(bool block)
         {
             if (block == _nguiBlocked) return;
@@ -510,9 +511,9 @@ namespace CNRModManager
             if (_scene != "MainMenu" || !_patched) return;
             EnsureStyleCache();
 
-            float sc = Screen.width / REF_W;
+            float sc = Mathf.Min(Screen.width / REF_W, Screen.height / 320f);
             GUIUtility.ScaleAroundPivot(new Vector2(sc, sc), Vector2.zero);
-            float vw = REF_W;
+            float vw = Screen.width / sc;
             float vh = Screen.height / sc;
 
             if (_showWindow)
@@ -547,7 +548,7 @@ namespace CNRModManager
 
         private void OpenWindow()
         {
-            _showWindow    = true;
+            CancelFixedPointer(); _closingAt=-1f; _showWindow    = true; _openedAt = Time.realtimeSinceStartup; _kinetics.Reset(); _tabPositionReady = false;
             ModManagerEntry.IsOpen = true;
             ModManagerEntry.SetEcoHookOpen(true);
             _scroll        = Vector2.zero;
@@ -787,14 +788,14 @@ namespace CNRModManager
                 _browseStatus = i == 0 ? "Fetching..." : "Trying backup repository...";
                 ModManagerEntry.Log("FetchBrowse attempt " + (i + 1) + ": " + url);
                 WWW www = new WWW(url);
-                yield return www;
+                float deadline = Time.realtimeSinceStartup + 12f; while (!www.isDone && Time.realtimeSinceStartup < deadline && SameRepoOrder(order)) yield return null;
                 if (!SameRepoOrder(order))
                 {
                     www.Dispose(); _browseFetching = false; StartFetchBrowse(); yield break;
                 }
-                if (!string.IsNullOrEmpty(www.error))
+                if (!www.isDone || !string.IsNullOrEmpty(www.error))
                 {
-                    lastError = www.error;
+                    lastError = www.isDone ? www.error : "Repository request timed out";
                     www.Dispose();
                     ModManagerEntry.Log("FetchBrowse err: " + lastError);
                     continue;
@@ -812,17 +813,17 @@ namespace CNRModManager
                     continue;
                 }
                 // Never Join/Wait on the main thread, including on the cooperative PV7 scheduler.
-                while (!job.done) yield return null;
+                float parseDeadline = Time.realtimeSinceStartup + 8f; while (!job.done && Time.realtimeSinceStartup < parseDeadline && SameRepoOrder(order)) yield return null;
                 if (!SameRepoOrder(order))
                 {
                     _browseFetching = false; StartFetchBrowse(); yield break;
                 }
-                if (job.mods != null && job.mods.Count > 0)
+                if (!job.done) { lastError = "Catalog worker timed out"; continue; } if (job.mods != null && job.mods.Count > 0)
                 {
                     _browseMods = job.mods;
                     _detailModIdx = -1;
                     _browseStatus = "";
-                    CheckForUpdates();
+                    _browseFetching = false; CheckForUpdates();
                     ModManagerEntry.Log("Fetched " + _browseMods.Count + " mods from " + url);
                     _browseFetching = false;
                     if (_statusMsg == "Refreshing installed mods and update info...") _statusMsg = "";
@@ -1529,58 +1530,27 @@ namespace CNRModManager
 
         private void DrawWindow(float vw, float vh)
         {
-            // Dim overlay
-            GUI.color = new Color(0f, 0f, 0f, 0.88f);
-            GUI.DrawTexture(new Rect(0, 0, vw, vh), Texture2D.whiteTexture);
-            GUI.color = Color.white;
-            // (NGUI cameras are disabled while open, so no blocker button needed —
-            //  a full-screen invisible Button drawn first would steal all hotControl and
-            //  prevent every real button in the window from ever receiving clicks.)
-
-            float winW = Mathf.Min(560f, vw - 20f);
-            float winH = vh - 40f;
-            float winX = (vw - winW) * 0.5f;
-            float winY = 20f;
-
-            // Window background
-            GUI.color = new Color(0.10f, 0.12f, 0.18f, 1f);
-            GUI.DrawTexture(new Rect(winX, winY, winW, winH), Texture2D.whiteTexture);
-            GUI.color = Color.white;
-
-            // Title
-            GUIStyle titleSt = MakeLabelStyle(16, Color.white, 1);
-            GUI.Label(new Rect(winX + 10f, winY + 5f, winW - 80f, 26f),
-                "Mod Manager  v" + ModManagerEntry.Version, titleSt);
-
-            // Close button
-            if (GUI.Button(new Rect(winX + winW - 68f, winY + 5f, 60f, 24f),
-                "Close", MakeBtnStyle(14, new Color(1f, 0.4f, 0.4f))))
-            {
-                _showWindow            = false;
-                ModManagerEntry.IsOpen = false;
-                ModManagerEntry.SetEcoHookOpen(false);
-                _detailModIdx          = -1;
-                return;
+            
+            Matrix4x4 previous=GUI.matrix;
+            float winW=380f,winH=205f,winX=(vw-winW)*.5f,winY=(vh-winH)*.5f+10f;
+            Rect frame=new Rect(winX,winY,winW,winH);
+            float now=Time.realtimeSinceStartup; float t=_closingAt>=0?Mathf.Clamp01(_closingFrom-(now-_closingAt)/.24f):Mathf.Clamp01((now-_openedAt)/.24f); if(_closingAt>=0&&t<=0){_showWindow=false;_closingAt=-1f;ModManagerEntry.IsOpen=false;ModManagerEntry.SetEcoHookOpen(false);_detailModIdx=-1;return;} if(_closingAt>=0&&(Event.current.isMouse||Event.current.isKey))Event.current.Use(); float q=t-1f; float pop=1f+2.1f*q*q*q+1.1f*q*q; float scale=0.82f+0.18f*pop; GUIUtility.ScaleAroundPivot(new Vector2(scale,scale),frame.center); GeodeSkin.Panel(frame);
+            GeodeSkin.Frame(frame);
+            if(GeodeSkin.Utility(new Rect(frame.xMax-18.5f,frame.y-18.5f,37,37),3)){
+                _closingFrom=t;_closingAt=now;CancelFixedPointer();_kinetics.Reset();GUI.matrix=previous;return;
             }
-
-            // Tab row
-            float tabY = winY + 36f;
-            float tabH = 26f;
-            float tabW = winW / 3f;
-            string[] tabNames = { "Installed", "Browse", "Repos" };
-            for (int i = 0; i < 3; i++)
-            {
-                bool active = _tab == i;
-                GUIStyle tabSt = MakeBtnStyle(13,
-                    active ? new Color(0.4f, 0.8f, 1f) : new Color(0.55f, 0.55f, 0.55f), active);
-                if (GUI.Button(new Rect(winX + tabW * i, tabY, tabW, tabH), tabNames[i], tabSt))
-                {
-                    if (_tab != i) { _tab = i; _scroll = Vector2.zero; _statusMsg = ""; _detailModIdx = -1; }
-                    if ((_tab == 0 || _tab == 1) && _browseMods.Count == 0 && !_browseFetching)
-                        StartFetchBrowse();
-                }
+            if(GeodeSkin.Utility(new Rect(winX-47,winY+winH-37,34,34),4))SwitchGeodeTab(2);
+            if(GeodeSkin.Utility(new Rect(winX+winW+13,winY+winH-37,34,34),5)){
+                RefreshInstalledMods();if(!_browseFetching)StartFetchBrowse();
             }
+            float tabW=100f,tabH=35f,tabY=winY-32f;
+            string[] names={"Installed","Download","Repos"};
+            for(int i=0;i<3;i++){
+                Rect r=new Rect(vw*.5f-155f+i*105f,tabY,tabW,tabH);
+                if(GeodeFixed.Tab(r,names[i],i,i==_tab))SwitchGeodeTab(i);
 
+            }
+            DrawGeodeModes(frame);
             // Consume pointer events during an active swipe so no button fires at drag-end
             if (_swipeDragging && (Event.current.type == EventType.MouseDown ||
                                    Event.current.type == EventType.MouseUp))
@@ -1589,21 +1559,40 @@ namespace CNRModManager
                 Event.current.Use();
             }
 
-            // Content area
-            float cY = tabY + tabH + 6f;
-            float cH = winH - (cY - winY) - 10f;
-            GUILayout.BeginArea(new Rect(winX + 6f, cY, winW - 12f, cH));
-            // Invisible scrollbar — swipe is the only scroll mechanism
-            _scroll = GUILayout.BeginScrollView(_scroll, false, false, GUIStyle.none, GUIStyle.none);
-
-            if      (_tab == 0) DrawInstalledTab();
-            else if (_tab == 1) DrawBrowseTab();
-            else                DrawReposTab();
-
-            GUILayout.EndScrollView();
-            GUILayout.EndArea();
+            float cY=winY+14f,cH=winH-19f;
+            _listViewport=new Rect(winX+11,cY,winW-23,cH);
+            _scrollTrack=new Rect(winX+winW+3,cY+1,7,cH-2);
+                        int view=_tab*100000+(_tab==1?_detailModIdx+1:_tab==0?_configModIdx+1:0);
+            if(_previousView!=view){_previousView=view;_kinetics.Reset();_kinetics.Max=0;}
+            if(DrawGeodeList(_listViewport)){DrawGeodeScrollbar(_listViewport.y,_listViewport.height);GUI.matrix=previous;return;}
+            GUILayout.BeginArea(_listViewport);
+            _scroll=GUILayout.BeginScrollView(_scroll,false,false,GUIStyle.none,GUIStyle.none);
+            GUILayout.BeginVertical();
+            if(_tab==0){if(_configModIdx>=0)DrawConfigPanel();else if(_geodeSelectedInstalled>=0)DrawGeodeInstalledDetail();else DrawInstalledTab();}else if(_tab==1)DrawBrowseTab();else DrawReposTab();
+            GUILayout.EndVertical();
+            if(Event.current.type==EventType.Repaint)_kinetics.Max=Mathf.Max(0,GUILayoutUtility.GetLastRect().height-cH);
+            GUILayout.EndScrollView();GUILayout.EndArea();
+            DrawGeodeScrollbar(cY,cH);
+            GUI.matrix=previous;
         }
-
+        private void SwitchGeodeTab(int index){
+            if(_tab==index)return;
+            CancelFixedPointer();_tab=index;_geodeSelectedInstalled=-1;_modSearch="";_scroll=Vector2.zero;_kinetics.Reset();_kinetics.Max=0;_statusMsg="";_detailModIdx=-1;_configModIdx=-1;
+            if((_tab==0||_tab==1)&&_browseMods.Count==0&&!_browseFetching)StartFetchBrowse();
+        }
+        private void DrawGeodeScrollbar(float cY,float cH){
+            if(_kinetics.Max>0){
+                float thumb=Mathf.Max(16,_scrollTrack.height*cH/(cH+_kinetics.Max));
+                float pos=Mathf.Clamp01(_scroll.y/_kinetics.Max)*(_scrollTrack.height-thumb);
+                GeodeSkin.Rail(_scrollTrack);
+                GeodeSkin.Select(new Rect(_scrollTrack.x,_scrollTrack.y+pos,_scrollTrack.width,thumb));
+            }
+            if(Mathf.Abs(_kinetics.Stretch)>.1f){
+                GUI.color=new Color(.55f,.8f,1f,Mathf.Abs(_kinetics.Stretch)/30f);
+                GUI.DrawTexture(new Rect(_listViewport.x,_kinetics.Stretch<0?cY:cY+cH-2,_listViewport.width,2),Texture2D.whiteTexture);
+                GUI.color=Color.white;
+            }
+        }
         private void DrawUpdateBanner()
         {
             if (_pendingUpdates.Count > 0 && !_batchRunning && !_updateBannerDismissed)
@@ -1627,7 +1616,7 @@ namespace CNRModManager
                         ? _pendingUpdates.Count + " mod(s) need attention"
                         : _pendingUpdates.Count + " update(s) available";
 
-                GUILayout.BeginVertical(GUI.skin.box);
+                GUILayout.BeginVertical(GeodeSkin.Card);
                 GUILayout.BeginHorizontal();
                 GUIStyle bannerSt = MakeLabelStyle(13, reqCount > 0 ? new Color(1f, 0.35f, 0.35f) : new Color(1f, 0.85f, 0.3f), 1);
                 GUILayout.Label(bannerText, bannerSt);
@@ -1680,7 +1669,7 @@ namespace CNRModManager
             }
 
             DrawUpdateBanner();
-            GUILayout.Label("DLLs in /sdcard/CNRMods/",
+            GUILayout.Label("Installed mods",
                 MakeLabelStyle(12, new Color(0.6f, 0.6f, 0.7f)));
             GUILayout.Space(4f);
             if (GUILayout.Button("Refresh", MakeBtnStyle(12, new Color(0.5f, 0.8f, 0.5f)),
@@ -1723,14 +1712,14 @@ namespace CNRModManager
                                        && CompareVersions(instdVer, latestVer) < 0;
                     bool core = m.filename.Equals("CNRMod.dll", StringComparison.OrdinalIgnoreCase);
 
-                    GUILayout.BeginVertical(GUI.skin.box);
+                    GUILayout.BeginVertical(GeodeSkin.Card);
 
                     // Row 1: name, version, update badge, action
                     GUILayout.BeginHorizontal();
                     GUIStyle ns = MakeLabelStyle(13, Color.white, 1);
-                    GUILayout.Label(m.displayName, ns, GUILayout.Width(160f));
+                    GUILayout.Label(GeodeSkin.Initials(m.displayName),GeodeSkin.Icon(ns),GUILayout.Width(32f),GUILayout.Height(28f)); GUILayout.Label(m.displayName, ns, GUILayout.Width(104f));
                     GUILayout.Label("v" + m.version,
-                        MakeLabelStyle(12, new Color(0.7f, 0.9f, 0.7f)), GUILayout.Width(60f));
+                        MakeLabelStyle(12, GeodeSkin.Green), GUILayout.Width(52f));
                     GUILayout.FlexibleSpace();
                     if (hasUpdate || belowMin)
                         GUILayout.Label(
@@ -1812,7 +1801,7 @@ namespace CNRModManager
             }
 
             GUILayout.BeginHorizontal();
-            string repoLabel = _repos.Count > 0 ? _repos[0] : "(none)";
+            string repoLabel = _repos.Count > 0 ? "Mod repository" : "No repository";
             GUILayout.Label("Repo: " + repoLabel, MakeLabelStyle(11, new Color(0.55f, 0.55f, 0.65f)));
             GUILayout.FlexibleSpace();
             if (GUILayout.Button("Refresh", MakeBtnStyle(12, new Color(0.5f, 0.8f, 0.5f)),
@@ -1843,16 +1832,23 @@ namespace CNRModManager
                 return;
             }
 
-            for (int bi = 0; bi < _browseMods.Count; bi++)
+            GUILayout.BeginHorizontal();
+            GUILayout.Label("Search",MakeLabelStyle(13,GeodeSkin.White,1),GUILayout.Width(48f));
+            string query=GUILayout.TextField(_modSearch,MakeInputStyle(),GUILayout.Height(27f));
+            if(query!=_modSearch){_modSearch=query;_scroll=Vector2.zero;_kinetics.Reset();}
+            if(GUILayout.Button("Clear",MakeBtnStyle(12,Color.white),GUILayout.Width(54f),GUILayout.Height(27f))){_modSearch="";_scroll=Vector2.zero;_kinetics.Reset();}
+            GUILayout.EndHorizontal(); GUILayout.Space(5);
+            int shown=0;
+                        for (int bi = 0; bi < _browseMods.Count; bi++)
             {
-                RepoMod mod = _browseMods[bi];
-                GUILayout.BeginVertical(GUI.skin.box);
+                RepoMod mod = _browseMods[bi]; if(!string.IsNullOrEmpty(_modSearch) && (mod.name+" "+mod.description).IndexOf(_modSearch,StringComparison.OrdinalIgnoreCase)<0)continue; shown++;
+                GUILayout.BeginVertical(GeodeSkin.Card);
 
                 GUILayout.BeginHorizontal();
                 GUIStyle ns = MakeLabelStyle(14, Color.white, 1);
-                GUILayout.Label(mod.name, ns);
+                GUILayout.Label(GeodeSkin.Initials(mod.name),GeodeSkin.Icon(ns),GUILayout.Width(32f),GUILayout.Height(28f)); GUILayout.Label(mod.name, ns);
                 GUILayout.FlexibleSpace();
-                GUILayout.Label("v" + mod.latestVersion, MakeLabelStyle(12, new Color(0.7f, 0.9f, 0.7f)));
+                GUILayout.Label("v" + mod.latestVersion, MakeLabelStyle(12, GeodeSkin.Green));
                 GUILayout.EndHorizontal();
 
                 if (!string.IsNullOrEmpty(mod.description))
@@ -1987,7 +1983,7 @@ namespace CNRModManager
                     ModVersion ver    = mod.versions[vi];
                     bool isLatest     = ver.version == mod.latestVersion;
 
-                    GUILayout.BeginVertical(GUI.skin.box);
+                    GUILayout.BeginVertical(GeodeSkin.Card);
                     GUILayout.BeginHorizontal();
 
                     Color verCol = isLatest ? new Color(0.4f, 1f, 0.5f) : new Color(0.8f, 0.8f, 0.8f);
@@ -2161,8 +2157,8 @@ namespace CNRModManager
             GUIStyle basis = kind == 0 ? _styleSkin.button : kind == 1 ? _styleSkin.label :
                              kind == 2 ? _styleSkin.toggle : _styleSkin.textField;
             style = new GUIStyle(basis);
-            if (_styleFont != null) style.font = _styleFont;
-            style.fontSize = size;
+            if (_styleFont != null) style.font = _styleFont; if(GeodeSkin.Font!=null)style.font=GeodeSkin.Font;
+            style.fontSize = size; GeodeSkin.Apply(style, kind, col);
             if (kind != 3) style.normal.textColor = col;
             if (kind == 0) { style.hover.textColor = Color.white; style.active.textColor = Color.white; }
             if (kind == 2) style.onNormal.textColor = col;
@@ -2319,7 +2315,7 @@ namespace CNRModManager
             foreach (string[] entry in _configEntries)
             {
                 string type = entry[2].ToLower();
-                GUILayout.BeginVertical(GUI.skin.box);
+                GUILayout.BeginVertical(GeodeSkin.Card);
                 GUILayout.Label(entry[1], MakeLabelStyle(13, new Color(0.85f, 0.9f, 1f)));
                 if (!string.IsNullOrEmpty(entry[4]))
                 {
