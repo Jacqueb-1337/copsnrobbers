@@ -306,11 +306,16 @@
       "id": "CNRMod",
       "name": "CNR Mod (Core)",
       "description": "The core mod for Cops N Robbers. Redirects the game to the community LAN server, adds custom map loading, an in-game economy system, and a DLL mod loader that scans /sdcard/CNRMods/ on launch.",
-      "latestVersion": "4.2.61",
+      "latestVersion": "4.2.62",
       "filename": "CNRMod.dll",
-      "latestUrl": "https://raw.githubusercontent.com/Jacqueb-1337/copsnrobbers/master/cnr-revived-web/mods/CNRMod/CNRMod-4.2.61.dll",
+      "latestUrl": "https://raw.githubusercontent.com/Jacqueb-1337/copsnrobbers/master/cnr-revived-web/mods/CNRMod/CNRMod-4.2.62.dll",
       "latestOnly": true,
       "versions": [
+        {
+          "version": "4.2.62",
+          "url": "https://raw.githubusercontent.com/Jacqueb-1337/copsnrobbers/master/cnr-revived-web/mods/CNRMod/CNRMod-4.2.62.dll",
+          "changelog": "Package the verified skin picker fix using the standard release script."
+        },
         {
           "version": "4.2.61",
           "url": "https://raw.githubusercontent.com/Jacqueb-1337/copsnrobbers/master/cnr-revived-web/mods/CNRMod/CNRMod-4.2.61.dll",
@@ -1619,7 +1624,7 @@
         {
           "version": "3.2.7",
           "url": "https://raw.githubusercontent.com/Jacqueb-1337/copsnrobbers/master/cnr-revived-web/mods/CNRMod/CNRMod-3.2.7.dll",
-          "changelog": "Fix remote skin not applying: game has only one scene PhotonView (CNRMultiplayerManager), not per-player. Switch to PhotonPlayer.name â†’ GameObject.Find to locate remote character root, then apply Skin_ texture swaps from there."
+          "changelog": "Fix remote skin not applying: game has only one scene PhotonView (CNRMultiplayerManager), not per-player. Switch to PhotonPlayer.name Ã¢â€ â€™ GameObject.Find to locate remote character root, then apply Skin_ texture swaps from there."
         },
         {
           "version": "3.2.6",
@@ -1934,7 +1939,7 @@
         {
           "version": "2.1.6",
           "url": "https://raw.githubusercontent.com/Jacqueb-1337/copsnrobbers/master/cnr-revived-web/mods/CNRMod/CNRMod-2.1.6.dll",
-          "changelog": "Fix event receive side: replace failed OnEventCall hook attempt with CnrPhotonListenerProxy injected into NetworkingPeer.externalListener ï¿½ now correctly receives code-199 events from all players. Fix: remote DLC skins now applied on all clients. Fix: WebUrl for public hostnames now uses HTTPS (Android 9+ cleartext block workaround; /rooms web console endpoint requires nginx proxy to localhost:1337)."
+          "changelog": "Fix event receive side: replace failed OnEventCall hook attempt with CnrPhotonListenerProxy injected into NetworkingPeer.externalListener Ã¯Â¿Â½ now correctly receives code-199 events from all players. Fix: remote DLC skins now applied on all clients. Fix: WebUrl for public hostnames now uses HTTPS (Android 9+ cleartext block workaround; /rooms web console endpoint requires nginx proxy to localhost:1337)."
         },
         {
           "version": "2.1.5",
@@ -1949,12 +1954,12 @@
         {
           "version": "2.1.3",
           "url": "https://raw.githubusercontent.com/Jacqueb-1337/copsnrobbers/master/cnr-revived-web/mods/CNRMod/CNRMod-2.1.3.dll",
-          "changelog": "Fix WSA/slow-device freeze on room join: ApplyToActor was calling FindObjectsOfType(MonoBehaviour) ï¿½ scanning every MonoBehaviour in the scene plus reflection on each, causing ANR freezes. Now scans only PhotonView components (handful vs thousands) with cached property lookup."
+          "changelog": "Fix WSA/slow-device freeze on room join: ApplyToActor was calling FindObjectsOfType(MonoBehaviour) Ã¯Â¿Â½ scanning every MonoBehaviour in the scene plus reflection on each, causing ANR freezes. Now scans only PhotonView components (handful vs thousands) with cached property lookup."
         },
         {
           "version": "2.1.2",
           "url": "https://raw.githubusercontent.com/Jacqueb-1337/copsnrobbers/master/cnr-revived-web/mods/CNRMod/CNRMod-2.1.2.dll",
-          "changelog": "Fix room join detection: this PUN version has no PhotonNetwork.inRoom ï¿½ now checks room != null. This was silently returning false always, breaking OnEnteredRoom, BroadcastDlcSkin, CNRRemoteSkinRenderer, map sync, and kick logic."
+          "changelog": "Fix room join detection: this PUN version has no PhotonNetwork.inRoom Ã¯Â¿Â½ now checks room != null. This was silently returning false always, breaking OnEnteredRoom, BroadcastDlcSkin, CNRRemoteSkinRenderer, map sync, and kick logic."
         },
         {
           "version": "2.1.1",
@@ -1994,7 +1999,7 @@
         {
           "version": "2.0.57",
           "url": "https://raw.githubusercontent.com/Jacqueb-1337/copsnrobbers/master/cnr-revived-web/mods/CNRMod/CNRMod-2.0.57.dll",
-          "changelog": "Fix DLC skin equipped state lost when re-opening shop. vanillaSkinActive now only triggers when CNR_EquippedDLCSkin is empty ï¿½ equipping a DLC skin no longer reverts to the previous vanilla selection."
+          "changelog": "Fix DLC skin equipped state lost when re-opening shop. vanillaSkinActive now only triggers when CNR_EquippedDLCSkin is empty Ã¯Â¿Â½ equipping a DLC skin no longer reverts to the previous vanilla selection."
         },
         {
           "version": "2.0.56",
@@ -2074,7 +2079,7 @@
         {
           "version": "2.0.23",
           "url": "https://raw.githubusercontent.com/Jacqueb-1337/copsnrobbers/master/cnr-revived-web/mods/CNRMod/CNRMod-2.0.23.dll",
-          "changelog": "Fixed custom map loading for joining clients. Three root bugs: (1) SetRoomProp silently did nothing ï¿½ GetMethod with typeof(System.Collections.Hashtable) returns null because Photon uses ExitGames.Client.Photon.Hashtable; fixed by reflecting the actual parameter type dynamically. (2) Master never called SetRoomProp ï¿½ OnEnteredRoom never fires due to inRoom polling issue; fixed by calling PublishMapUrl from MapLoader.OnLevelWasLoaded when activeUrl is set. (3) TriggerClientFetch was one-shot at 3s ï¿½ now polls the room prop every 0.5s for up to 25s, then falls back to HTTP."
+          "changelog": "Fixed custom map loading for joining clients. Three root bugs: (1) SetRoomProp silently did nothing Ã¯Â¿Â½ GetMethod with typeof(System.Collections.Hashtable) returns null because Photon uses ExitGames.Client.Photon.Hashtable; fixed by reflecting the actual parameter type dynamically. (2) Master never called SetRoomProp Ã¯Â¿Â½ OnEnteredRoom never fires due to inRoom polling issue; fixed by calling PublishMapUrl from MapLoader.OnLevelWasLoaded when activeUrl is set. (3) TriggerClientFetch was one-shot at 3s Ã¯Â¿Â½ now polls the room prop every 0.5s for up to 25s, then falls back to HTTP."
         },
         {
           "version": "2.0.22",
@@ -2084,12 +2089,12 @@
         {
           "version": "2.0.21",
           "url": "https://raw.githubusercontent.com/Jacqueb-1337/copsnrobbers/master/cnr-revived-web/mods/CNRMod/CNRMod-2.0.21.dll",
-          "changelog": "Fixed: TriggerClientFetch room prop read always returned null. Photon's Room.customProperties is ExitGames.Client.Photon.Hashtable, not System.Collections.Hashtable ï¿½ the as-cast silently failed. Fixed by casting to IDictionary instead, which both types implement."
+          "changelog": "Fixed: TriggerClientFetch room prop read always returned null. Photon's Room.customProperties is ExitGames.Client.Photon.Hashtable, not System.Collections.Hashtable Ã¯Â¿Â½ the as-cast silently failed. Fixed by casting to IDictionary instead, which both types implement."
         },
         {
           "version": "2.0.20",
           "url": "https://raw.githubusercontent.com/Jacqueb-1337/copsnrobbers/master/cnr-revived-web/mods/CNRMod/CNRMod-2.0.20.dll",
-          "changelog": "Fixed: joining clients fail to load custom map on devices with Android cleartext HTTP restrictions (WSA, newer Android). TriggerClientFetch now reads the CNR_MAP_URL Photon room property (set by the master at room creation) as its primary path ï¿½ no HTTP required. Falls back to node-server HTTP fetch only if the room prop is absent."
+          "changelog": "Fixed: joining clients fail to load custom map on devices with Android cleartext HTTP restrictions (WSA, newer Android). TriggerClientFetch now reads the CNR_MAP_URL Photon room property (set by the master at room creation) as its primary path Ã¯Â¿Â½ no HTTP required. Falls back to node-server HTTP fetch only if the room prop is absent."
         },
         {
           "version": "2.0.16",
@@ -2144,12 +2149,12 @@
         {
           "version": "2.0.6",
           "url": "https://raw.githubusercontent.com/Jacqueb-1337/copsnrobbers/master/cnr-revived-web/mods/CNRMod/CNRMod-2.0.6.dll",
-          "changelog": "Multi-device account support: one account can be linked to multiple Android devices. Display name syncs from server on login ï¿½ the server's canonical name is applied to all linked devices. Game progression (weapon upgrade levels, skin/armor unlocks, equipped slots, level/XP) is now synced with the server via sync.php on every login. Claim now links a new device instead of migrating (old devices stay valid)."
+          "changelog": "Multi-device account support: one account can be linked to multiple Android devices. Display name syncs from server on login Ã¯Â¿Â½ the server's canonical name is applied to all linked devices. Game progression (weapon upgrade levels, skin/armor unlocks, equipped slots, level/XP) is now synced with the server via sync.php on every login. Claim now links a new device instead of migrating (old devices stay valid)."
         },
         {
           "version": "2.0.5",
           "url": "https://raw.githubusercontent.com/Jacqueb-1337/copsnrobbers/master/cnr-revived-web/mods/CNRMod/CNRMod-2.0.5.dll",
-          "changelog": "Account recovery now requires a password (6+ chars) AND a 4-8 digit PIN. Hash is bcrypt(password+pin) with no device ID ï¿½ portable across devices and eliminates multi-match collisions."
+          "changelog": "Account recovery now requires a password (6+ chars) AND a 4-8 digit PIN. Hash is bcrypt(password+pin) with no device ID Ã¯Â¿Â½ portable across devices and eliminates multi-match collisions."
         },
         {
           "version": "2.0.4",
@@ -2164,7 +2169,7 @@
         {
           "version": "2.0.2",
           "url": "https://raw.githubusercontent.com/Jacqueb-1337/copsnrobbers/master/cnr-revived-web/mods/CNRMod/CNRMod-2.0.2.dll",
-          "changelog": "Mail and settings icons are now embedded in the DLL ï¿½ no longer need settings.png / mail.png on the device."
+          "changelog": "Mail and settings icons are now embedded in the DLL Ã¯Â¿Â½ no longer need settings.png / mail.png on the device."
         },
         {
           "version": "2.0.1",
